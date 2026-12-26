@@ -1,0 +1,176 @@
+<!DOCTYPE html>
+<html lang="am">
+<head>
+<meta charset="utf-8">
+<title>የመኪና ጉዞ 3D</title>
+<meta name="claude:search" content="A 3D open-world car driving game in Amharic with touch and keyboard controls. Drive a car with automatic gears, brakes and a fuel tank around a wide map with a city, forest and lake, collect stars and refuel at stations.">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<style>
+html,body{margin:0;height:100%;overflow:hidden;background:#0b1220;color:#fff;font-family:"Noto Sans Ethiopic",system-ui,sans-serif;touch-action:none;user-select:none;-webkit-user-select:none}
+canvas{display:block}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<canvas id="gl" style="position:fixed;inset:0;width:100%;height:100%"></canvas>
+<style>
+.p{position:fixed;background:rgba(8,14,28,.62);border:1px solid rgba(255,255,255,.14);border-radius:14px;padding:8px 10px}
+#stats{left:8px;top:8px;width:140px;font-size:12px}
+#bar{height:9px;background:#ffffff22;border-radius:6px;overflow:hidden;margin:4px 0}
+#fuel{height:100%;width:100%;background:#35d07f}
+#map{position:fixed;right:8px;top:8px;width:120px;height:120px;border-radius:14px;border:1px solid #ffffff33}
+#dash{left:50%;transform:translateX(-50%);bottom:calc(112px + env(safe-area-inset-bottom));text-align:center;min-width:120px}
+#spd{font-size:34px;font-weight:800;line-height:1}
+#gear{color:#ffcc33;font-weight:700}
+#msg{position:fixed;left:0;right:0;top:27%;text-align:center;font-size:17px;font-weight:700;text-shadow:0 2px 6px #000;pointer-events:none;padding:0 16px}
+button{font:inherit;color:#fff;border:1px solid #ffffff44;background:rgba(8,14,28,.6);border-radius:18px;font-weight:700;touch-action:none}
+.c{position:fixed;width:74px;height:74px;font-size:22px;bottom:calc(20px + env(safe-area-inset-bottom))}
+.c.on{background:#ffcc33;color:#111}
+#L{left:10px}#R{left:92px}#G{right:10px;background:#178a50cc;font-size:15px}#B{right:92px;background:#b3323ccc;font-size:15px}
+#tools{position:fixed;right:8px;top:136px;display:flex;flex-direction:column;gap:6px}
+#tools button{padding:6px 10px;font-size:12px}
+#start{position:fixed;inset:0;background:linear-gradient(160deg,#101b3acc,#3b1d5ccc);display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:20px;gap:12px}
+#start h1{margin:0;font-size:32px}#start p{margin:0;max-width:340px;line-height:1.6;font-size:14px}
+#go{padding:14px 40px;font-size:18px;background:#ffcc33;color:#111;border:0}
+</style>
+<div class="p" id="stats">⛽ ነዳጅ <span id="fp">100%</span><div id="bar"><div id="fuel"></div></div>⭐ <span id="stars">0 / 15</span></div>
+<canvas id="map" width="240" height="240"></canvas>
+<div id="tools"><button id="snd">🔇 ድምፅ</button><button id="rst">↺ ዳግም</button></div>
+<div id="msg"></div>
+<div class="p" id="dash"><div id="spd">0</div><small>ኪ.ሜ/ሰ</small> · <span id="gear">P</span></div>
+<button class="c" id="L" aria-label="ግራ">◀</button><button class="c" id="R" aria-label="ቀኝ">▶</button>
+<button class="c" id="B">ፍሬን<br>/ኋላ</button><button class="c" id="G">ነዳጅ<br>▲</button>
+<div id="start"><h1>🚗 የመኪና ጉዞ 3D</h1>
+<p>15ቱን ኮከቦች ሰብስቡ። ነዳጅ ሲያልቅብዎ ወደ አረንጓዴው ማደያ ሄደው ይቁሙ።</p>
+<p>ስልክ፦ ከታች ያሉትን ቁልፎች ይጫኑ<br>ኮምፒውተር፦ የቀስት ቁልፎች ወይም WASD<br>ኋላ ለመሄድ፦ ቆመው ፍሬኑን ተጭነው ይያዙ</p>
+<button id="go">ጀምር</button></div>
+<script>
+const $=i=>document.getElementById(i),cv=$('gl'),gl=cv.getContext('webgl',{antialias:true});
+if(!gl){$('start').innerHTML='<p>ይህ መሣሪያ 3D (WebGL) አይደግፍም።</p>';throw 0}
+const VS=`attribute vec3 p,n,c;uniform mat4 vp,m;varying vec3 col;varying float d;
+void main(){vec4 w=m*vec4(p,1.);gl_Position=vp*w;vec3 N=normalize(mat3(m)*n);
+float l=max(dot(N,normalize(vec3(.45,.8,.3))),0.);col=c*(vec3(.46,.5,.62)+vec3(.68,.6,.46)*l);d=gl_Position.w;}`;
+const FS=`precision mediump float;varying vec3 col;varying float d;uniform float a;
+void main(){float f=smoothstep(140.,520.,d);gl_FragColor=vec4(mix(col,vec3(.96,.76,.62),f),a);}`;
+const pr=gl.createProgram();for(const[t,s]of[[gl.VERTEX_SHADER,VS],[gl.FRAGMENT_SHADER,FS]]){const h=gl.createShader(t);gl.shaderSource(h,s);gl.compileShader(h);gl.attachShader(pr,h)}
+gl.linkProgram(pr);gl.useProgram(pr);
+const loc={p:gl.getAttribLocation(pr,'p'),n:gl.getAttribLocation(pr,'n'),c:gl.getAttribLocation(pr,'c')},U={vp:gl.getUniformLocation(pr,'vp'),m:gl.getUniformLocation(pr,'m'),a:gl.getUniformLocation(pr,'a')};
+const rgb=h=>[(h>>16&255)/255,(h>>8&255)/255,(h&255)/255];
+function tri(o,a,b,c,col){const u=[b[0]-a[0],b[1]-a[1],b[2]-a[2]],v=[c[0]-a[0],c[1]-a[1],c[2]-a[2]];
+const n=[u[1]*v[2]-u[2]*v[1],u[2]*v[0]-u[0]*v[2],u[0]*v[1]-u[1]*v[0]];for(const q of[a,b,c])o.push(...q,...n,...col)}
+function quad(o,a,b,c,d,col){tri(o,a,b,c,col);tri(o,a,c,d,col)}
+function box(o,x,y,z,w,h,d,hex,tw=1,td=1){const C=rgb(hex),a=w/2,b=d/2,e=a*tw,f=b*td,t=y+h;
+const p=[[x-a,y,z-b],[x+a,y,z-b],[x+a,y,z+b],[x-a,y,z+b],[x-e,t,z-f],[x+e,t,z-f],[x+e,t,z+f],[x-e,t,z+f]];
+for(const[i,j,k,l]of[[4,7,6,5],[3,2,6,7],[1,0,4,5],[2,1,5,6],[0,3,7,4]])quad(o,p[i],p[j],p[k],p[l],C)}
+function cone(o,x,y,z,r,h,hex,s=7){const C=rgb(hex);for(let i=0;i<s;i++){const a=i/s*6.2832,b=(i+1)/s*6.2832;tri(o,[x+Math.cos(b)*r,y,z+Math.sin(b)*r],[x+Math.cos(a)*r,y,z+Math.sin(a)*r],[x,y+h,z],C)}}
+function flat(o,x,z,w,d,y,hex){quad(o,[x-w/2,y,z-d/2],[x-w/2,y,z+d/2],[x+w/2,y,z+d/2],[x+w/2,y,z-d/2],rgb(hex))}
+function mesh(a){const b=gl.createBuffer();gl.bindBuffer(gl.ARRAY_BUFFER,b);gl.bufferData(gl.ARRAY_BUFFER,new Float32Array(a),gl.STATIC_DRAW);return{b,n:a.length/9}}
+function draw(M,m,a=1){gl.bindBuffer(gl.ARRAY_BUFFER,M.b);let i=0;for(const k of['p','n','c']){gl.enableVertexAttribArray(loc[k]);gl.vertexAttribPointer(loc[k],3,gl.FLOAT,false,36,i);i+=12}
+gl.uniformMatrix4fv(U.m,false,m);gl.uniform1f(U.a,a);gl.drawArrays(gl.TRIANGLES,0,M.n)}
+const stars0=[[0,-80],[80,160],[-240,0],[240,-160],[-80,400],[-400,-240],[400,80],[480,480],[-480,-480],[160,-480],[-160,-240],[320,240],[-300,300],[-480,360],[350,-380]];
+// world
+const H=600,roads=[-480,-240,-80,80,240,480],RW=18;
+let seed=7;const rnd=()=>(seed=(seed*16807)%2147483647)/2147483647;
+const solids=[],W=[],lake={x:-360,z:360,r:75},stations=[{x:59,z:30},{x:-261,z:-210},{x:261,z:270},{x:459,z:-270},{x:-459,z:110}];
+flat(W,0,0,H*4,H*4,-.3,0x6fae4f);
+for(let i=0;i<260;i++)flat(W,rnd()*1200-600,rnd()*1200-600,8+rnd()*30,8+rnd()*30,-.2+rnd()*.05,[0x7cbb55,0x629e47,0x8bbd58][i%3]);
+for(const r of roads){flat(W,r,0,RW,1200,0,0x3b3f49);flat(W,0,r,1200,RW,.02,0x3b3f49);
+for(let t=-590;t<600;t+=14){if(roads.some(q=>Math.abs(t-q)<14))continue;flat(W,r,t,.6,6,.06,0xffe27a);flat(W,t,r,6,.6,.06,0xffe27a)}
+const cuts=[-600,...roads.flatMap(q=>[q-RW/2,q+RW/2]),600];for(let i=0;i<cuts.length;i+=2)for(const s of[-1,1]){const m=(cuts[i]+cuts[i+1])/2,n=cuts[i+1]-cuts[i];flat(W,r+s*(RW/2-1),m,.4,n,.04,0xeeeeee);flat(W,m,r+s*(RW/2-1),n,.4,.05,0xeeeeee)}}
+for(let i=0;i<32;i++){const a=i/32*6.2832,b=(i+1)/32*6.2832,C=rgb(0x2f9fd8);tri(W,[lake.x,.1,lake.z],[lake.x+Math.cos(b)*lake.r,.1,lake.z+Math.sin(b)*lake.r],[lake.x+Math.cos(a)*lake.r,.1,lake.z+Math.sin(a)*lake.r],C)}
+const nearRoad=(x,z,m)=>roads.some(r=>Math.abs(x-r)<RW/2+m||Math.abs(z-r)<RW/2+m);
+const busy=(x,z,m)=>nearRoad(x,z,m)||Math.hypot(x-lake.x,z-lake.z)<lake.r+m||stations.some(s=>Math.hypot(x-s.x,z-s.z)<18+m)||stars0.some(p=>Math.hypot(x-p[0],z-p[1])<8+m);
+const tints=[0xe8735a,0xf2c14e,0x5b8fd9,0xd9d4c7,0x9b7ede,0x4cb3a5,0xef8fa8];
+for(let x=-215;x<=215;x+=34)for(let z=-215;z<=215;z+=34){const w=14+rnd()*9,d=14+rnd()*9,h=10+rnd()*rnd()*55;if(busy(x,z,13))continue;
+const c=tints[rnd()*7|0];box(W,x,0,z,w,h,d,c);box(W,x,h,z,w*.5,2,d*.5,0x555a66);
+for(let y=3;y<h-3;y+=5){box(W,x,y,z,w+.2,2,d*.72,0x2b4a6e);box(W,x,y,z,w*.72,2,d+.2,0x2b4a6e)}
+solids.push({x,z,w:w/2,d:d/2})}
+for(let i=0;i<1500;i++){const x=rnd()*1180-590,z=rnd()*1180-590;if((Math.abs(x)<232&&Math.abs(z)<232)||busy(x,z,6))continue;
+const s=.8+rnd()*.9;box(W,x,0,z,1*s,3*s,1*s,0x7a4b2b);cone(W,x,2.5*s,z,3.4*s,5*s,0x2f7d46);cone(W,x,5*s,z,2.6*s,4.5*s,0x3c9655);solids.push({x,z,w:.7*s,d:.7*s})}
+for(let i=0;i<46;i++){const a=i/46*6.2832,R=740+rnd()*90,x=Math.cos(a)*R,z=Math.sin(a)*R,h=90+rnd()*150,r=90+rnd()*70;cone(W,x,-1,z,r,h,0x6d6f9c,9);cone(W,x,-1+h*.68,z,r*.325,h*.325,0xf4f1ff,9)}
+for(const s of stations){flat(W,s.x,s.z,22,22,.12,0x25b86b);for(const i of[-8,8])box(W,s.x+i,0,s.z-8,.8,8,.8,0xdddddd);box(W,s.x,8,s.z-3,21,1.4,13,0xf4f4f4);box(W,s.x,8.4,s.z-3,21.3,.6,13.3,0xe33b3b);box(W,s.x,0,s.z-8,3,4,2,0xe33b3b);solids.push({x:s.x,z:s.z-8,w:1.5,d:1})}
+const world=mesh(W);
+// car, faces +z
+const C=[];box(C,0,.55,0,2.6,.8,5,0xe02b35,.96,.98);box(C,0,1.35,-.35,2.35,.85,2.6,0x1d2f4a,.78,.62);box(C,0,2.2,-.4,1.85,.14,1.55,0xe02b35);
+box(C,0,1.36,1.55,.5,.05,1.7,0xffffff);for(const s of[-.85,.85]){box(C,s,.9,2.52,.6,.28,.08,0xfff3b0);box(C,s,.9,-2.52,.6,.28,.08,0xff6a4a)}
+box(C,0,1.6,-2.3,2.5,.14,.55,0x151515);for(const s of[-.9,.9])box(C,s,1.3,-2.3,.14,.35,.25,0x151515);
+const car=mesh(C);
+const wh=[];{const t=rgb(0x141418),h=rgb(0xc9ced8);for(let i=0;i<12;i++){const a=i/12*6.2832,b=(i+1)/12*6.2832,p=(x,q,r)=>[x,Math.sin(q)*r,Math.cos(q)*r];
+quad(wh,p(-.28,a,.62),p(.28,a,.62),p(.28,b,.62),p(-.28,b,.62),t);for(const x of[-.28,.28]){tri(wh,[x,0,0],p(x,a,.62),p(x,b,.62),t);tri(wh,[x*1.08,0,0],p(x*1.08,a,.36),p(x*1.08,b,.36),i%3?h:t)}}}
+const wheel=mesh(wh);
+const sh=[];flat(sh,0,0,3.2,5.6,.09,0x000000);const shadow=mesh(sh);
+const st=[];{const c=rgb(0xffd21f),pt=i=>{const a=i*.6283+1.5708,r=i%2?1:2.3;return[Math.cos(a)*r,Math.sin(a)*r,0]};for(let i=0;i<10;i++)for(const z of[.45,-.45])tri(st,[0,0,z],pt(i),pt(i+1),c)}
+const star=mesh(st);
+// matrices
+const mul=(a,b)=>{const o=new Float32Array(16);for(let c=0;c<4;c++)for(let r=0;r<4;r++)for(let k=0;k<4;k++)o[c*4+r]+=a[k*4+r]*b[c*4+k];return o};
+const T=(x,y,z)=>new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,x,y,z,1]);
+const RY=a=>new Float32Array([Math.cos(a),0,-Math.sin(a),0,0,1,0,0,Math.sin(a),0,Math.cos(a),0,0,0,0,1]);
+const RX=a=>new Float32Array([1,0,0,0,0,Math.cos(a),Math.sin(a),0,0,-Math.sin(a),Math.cos(a),0,0,0,0,1]);
+const I=T(0,0,0);
+function view(e,t){let z=[e[0]-t[0],e[1]-t[1],e[2]-t[2]],l=Math.hypot(...z);z=z.map(v=>v/l);let x=[z[2],0,-z[0]];l=Math.hypot(...x);x=x.map(v=>v/l);
+const y=[z[1]*x[2]-z[2]*x[1],z[2]*x[0]-z[0]*x[2],z[0]*x[1]-z[1]*x[0]],d=a=>-(a[0]*e[0]+a[1]*e[1]+a[2]*e[2]);
+return new Float32Array([x[0],y[0],z[0],0,x[1],y[1],z[1],0,x[2],y[2],z[2],0,d(x),d(y),d(z),1])}
+function persp(f,a){const t=1/Math.tan(f/2),n=1,F=1600;return new Float32Array([t/a,0,0,0,0,t,0,0,0,0,(F+n)/(n-F),-1,0,0,2*F*n/(n-F),0])}
+// state
+let S,run=false,cam;const fresh=()=>({x:76,z:-40,a:0,v:0,steer:0,fuel:100,got:[],spin:0,gear:1,hold:0,t:0});
+function reset(){S=fresh();cam=null;say('')}
+let msgT=0;function say(t,s=2){$('msg').textContent=t;msgT=s}
+const key={};const map={ArrowUp:'G',w:'G',ArrowDown:'B',s:'B',' ':'B',ArrowLeft:'L',a:'L',ArrowRight:'R',d:'R'};
+for(const[ev,v]of[['keydown',1],['keyup',0]])addEventListener(ev,e=>{const k=map[e.key]||map[e.key.toLowerCase()];if(k){key[k]=v;e.preventDefault()}});
+const touch={};for(const id of['L','R','G','B']){const b=$(id),set=v=>e=>{e.preventDefault();touch[id]=v;b.classList.toggle('on',!!v)};
+b.addEventListener('pointerdown',e=>{b.setPointerCapture(e.pointerId);set(1)(e)});for(const n of['pointerup','pointercancel','lostpointercapture'])b.addEventListener(n,set(0));b.addEventListener('contextmenu',e=>e.preventDefault())}
+addEventListener('blur',()=>{for(const k in key)key[k]=0});
+let ac,osc,vol,sound=false;
+$('snd').onclick=()=>{sound=!sound;$('snd').textContent=(sound?'🔊':'🔇')+' ድምፅ';try{if(!ac){ac=new AudioContext();osc=ac.createOscillator();osc.type='sawtooth';const f=ac.createBiquadFilter();f.frequency.value=420;vol=ac.createGain();vol.gain.value=0;osc.connect(f).connect(vol).connect(ac.destination);osc.start()}ac.resume()}catch(e){}};
+$('rst').onclick=reset;$('go').onclick=()=>{$('start').style.display='none';run=true};
+function update(dt){
+const g=key.G||touch.G,b=key.B||touch.B,turn=(key.L||touch.L?1:0)-(key.R||touch.R?1:0);
+S.t+=dt;const road=nearRoad(S.x,S.z,0),has=S.fuel>0,max=road?55:28;
+if(g&&has){if(S.v<-.5)S.v+=38*dt;else S.v+=Math.max(0,19*(1-S.v/max))*dt+(S.v<max?1*dt:0)}
+if(b){if(S.v>.5){S.v=Math.max(0,S.v-42*dt);S.hold=0}else{S.hold+=dt;if(S.hold>.35&&has)S.v=Math.max(-12,S.v-10*dt);else if(S.v>0)S.v=0}}else S.hold=0;
+const drag=(road?.9:5)+S.v*S.v*.002+(!g&&!b?2.5:0);if(S.v>0)S.v=Math.max(0,S.v-drag*dt);else if(S.v<0)S.v=Math.min(0,S.v+drag*dt);
+if(S.v>max)S.v-=14*dt;
+S.steer+=(turn-S.steer)*Math.min(1,dt*7);
+S.a+=S.steer*Math.max(-1,Math.min(1,S.v/9))*1.7*(1-Math.min(.55,Math.abs(S.v)/90))*dt;
+let nx=S.x+Math.sin(S.a)*S.v*dt,nz=S.z+Math.cos(S.a)*S.v*dt;
+const hit=(x,z)=>Math.abs(x)>596||Math.abs(z)>596||Math.hypot(x-lake.x,z-lake.z)<lake.r+1||solids.some(o=>Math.abs(x-o.x)<o.w+1.7&&Math.abs(z-o.z)<o.d+1.7);
+if(hit(nx,nz)){if(Math.abs(S.v)>14)say('💥 ተጠንቀቅ!',1);S.v*=-.25}else{S.x=nx;S.z=nz}
+S.spin+=S.v*dt/.62;
+if(has){S.fuel=Math.max(0,S.fuel-(Math.abs(S.v)*.017+(g?.45:.06))*dt);if(!S.fuel)say('⛽ ነዳጅ አለቀ! «↺ ዳግም»ን ይጫኑ',999)}
+const at=stations.find(s=>Math.hypot(S.x-s.x,S.z-s.z)<12);
+if(at&&Math.abs(S.v)<3&&S.fuel<100){if(!S.fuel)say('');S.fuel=Math.min(100,S.fuel+30*dt);say('⛽ ነዳጅ እየሞላ ነው…',.3)}
+else if(S.fuel>0&&S.fuel<20&&msgT<=0)say('⚠️ ነዳጅ እያለቀ ነው፤ ወደ ማደያ ይሂዱ',1)
+stars0.forEach(([x,z],i)=>{if(!S.got.includes(i)&&Math.hypot(S.x-x,S.z-z)<6){S.got.push(i);say(S.got.length==15?'🏆 አሸንፈዋል! '+Math.floor(S.t/60)+' ደቂቃ ከ '+Math.floor(S.t%60)+' ሰከንድ':'⭐ ኮከብ አገኙ!',S.got.length==15?8:1.5)}});
+// automatic gearbox
+const k=Math.abs(S.v)*3.6;const up=[25,55,90,125,165];if(S.gear<6&&k>up[S.gear-1])S.gear++;if(S.gear>1&&k<up[S.gear-2]-8)S.gear--;
+if(msgT>0&&msgT<900){msgT-=dt;if(msgT<=0)$('msg').textContent=''}}
+const mc=$('map').getContext('2d');
+function minimap(){const s=240/1200,P=v=>(v+600)*s;mc.fillStyle='#1d3b2a';mc.fillRect(0,0,240,240);mc.fillStyle='#8a90a0';for(const r of roads){mc.fillRect(P(r)-2,0,4,240);mc.fillRect(0,P(r)-2,240,4)}
+mc.fillStyle='#2f9fd8';mc.beginPath();mc.arc(P(lake.x),P(lake.z),lake.r*s,0,7);mc.fill();
+mc.fillStyle='#35ff8f';for(const q of stations)mc.fillRect(P(q.x)-5,P(q.z)-5,10,10);
+mc.fillStyle='#ffd21f';stars0.forEach(([x,z],i)=>{if(!S.got.includes(i)){mc.beginPath();mc.arc(P(x),P(z),4,0,7);mc.fill()}});
+mc.save();mc.translate(P(S.x),P(S.z));mc.rotate(-S.a);mc.fillStyle='#ff3b47';mc.strokeStyle='#fff';mc.lineWidth=2;mc.beginPath();mc.moveTo(0,11);mc.lineTo(7,-8);mc.lineTo(-7,-8);mc.closePath();mc.fill();mc.stroke();mc.restore()}
+// rotated so that the starting direction points up
+$('map').style.transform='rotate(180deg)';
+function render(dt){const d=Math.min(devicePixelRatio||1,2),w=innerWidth*d|0,h=innerHeight*d|0;if(cv.width!=w||cv.height!=h){cv.width=w;cv.height=h}
+gl.viewport(0,0,w,h);gl.clearColor(.96,.76,.62,1);gl.clear(gl.COLOR_BUFFER_BIT|gl.DEPTH_BUFFER_BIT);
+// sky gradient
+gl.enable(gl.SCISSOR_TEST);for(let i=0;i<24;i++){const y=h*.6+i*h*.4/24|0,k=Math.min(1,i/18);gl.scissor(0,y,w,h*.4/24+2);gl.clearColor(.96-.68*k,.76-.3*k,.62+.26*k,1);gl.clear(gl.COLOR_BUFFER_BIT)}gl.disable(gl.SCISSOR_TEST);
+gl.enable(gl.DEPTH_TEST);gl.enable(gl.BLEND);gl.blendFunc(gl.SRC_ALPHA,gl.ONE_MINUS_SRC_ALPHA);
+const want=[S.x-Math.sin(S.a)*13,6.5,S.z-Math.cos(S.a)*13],k=cam?1-Math.pow(.002,dt):1;cam=cam||want;cam=cam.map((v,i)=>v+(want[i]-v)*k);
+const asp=w/h,fov=asp<1?1.25:1;gl.uniformMatrix4fv(U.vp,false,mul(persp(fov,asp),view(cam,[S.x+Math.sin(S.a)*7,.3,S.z+Math.cos(S.a)*7])));
+draw(world,I);
+stars0.forEach(([x,z],i)=>{if(!S.got.includes(i))draw(star,mul(T(x,3.5+Math.sin(S.t*3+i)*.5,z),RY(S.t*2)))});
+const M=mul(T(S.x,0,S.z),RY(S.a));draw(shadow,M,.35);draw(car,M);
+for(const[x,z]of[[-1.35,1.6],[1.35,1.6],[-1.35,-1.6],[1.35,-1.6]])draw(wheel,mul(M,mul(T(x,.62,z),mul(RY(z>0?S.steer*.45:0),RX(S.spin)))))}
+function hud(){const k=Math.abs(S.v)*3.6;$('spd').textContent=Math.round(k);$('gear').textContent=S.v<-.2?'R':k<1?'P':'D'+S.gear;
+$('fp').textContent=Math.ceil(S.fuel)+'%';$('fuel').style.width=S.fuel+'%';$('fuel').style.background=S.fuel<20?'#ff4d4d':S.fuel<45?'#ffb62e':'#35d07f';$('stars').textContent=S.got.length+' / 15';
+if(osc&&ac){const up=[0,25,55,90,125,165,200],r=Math.min(1,(k-(up[S.gear-1]||0)*.5)/(up[S.gear]||200));osc.frequency.value=50+Math.max(0,r)*110;vol.gain.value=sound&&run&&S.fuel>0?.06:0}}
+reset();
+const saved=window.claude?.hot;
+function boot(d){if(d&&d.S){S=d.S;if(d.run){run=true;$('start').style.display='none'}}let last=performance.now();
+(function loop(now){const dt=Math.max(0,Math.min(.05,(now-last)/1000||0));last=now;if(run)update(dt);render(dt);minimap();hud();requestAnimationFrame(loop)})(last)}
+saved?.snapshot?.(()=>({S,run}));saved?.ready?saved.ready(boot):boot(saved?.data??{});
+</script>
+</body>
+</html>
